@@ -46,6 +46,8 @@ pub(crate) enum PickTarget {
     CropShield,
     /// The Artboard tool's custom background.
     ArtboardBackground,
+    /// The Frame tool's stroke color for new frames.
+    FrameToolStroke,
     /// The Note tool's colour for new notes.
     NoteColor,
     /// The pasteboard's custom colour.
@@ -86,6 +88,7 @@ impl PickTarget {
             PickTarget::Request { key, .. } | PickTarget::Window { key, .. } => key.clone(),
             PickTarget::CropShield => "cropShield".into(),
             PickTarget::ArtboardBackground => "artboardBackground".into(),
+            PickTarget::FrameToolStroke => "frameToolStroke".into(),
             PickTarget::NoteColor => "noteColor".into(),
             PickTarget::Pasteboard => "pasteboard".into(),
             PickTarget::RemoveOverlayColor => "removeOverlayColor".into(),
@@ -113,6 +116,7 @@ impl PickTarget {
             PickTarget::Background => Identity::Plain("background"),
             PickTarget::CropShield => Identity::Plain("cropShield"),
             PickTarget::ArtboardBackground => Identity::Plain("artboardBackground"),
+            PickTarget::FrameToolStroke => Identity::Plain("frameToolStroke"),
             PickTarget::NoteColor => Identity::Plain("noteColor"),
             PickTarget::Pasteboard => Identity::Plain("pasteboard"),
             PickTarget::RemoveOverlayColor => Identity::Plain("removeOverlayColor"),
@@ -345,6 +349,16 @@ pub(crate) fn window_picker_state(app: &PhotocraftApp, window: PickWindow) -> (O
     (shown, waiting)
 }
 
+/// What a picker shows: the dialog, its colour and the inks it was picked as.
+pub(crate) type ShownKey = (DialogId, [u32; 4], Option<[u32; 4]>);
+
+/// What picker `id` shows, for the canvas version of a preview that follows it (`region_versions::canvas`): a drag in
+/// the picker changes its colour with no command and no input to the canvas.
+pub(crate) fn shown_key(app: &PhotocraftApp, id: DialogId) -> Option<ShownKey> {
+    let picked = app.framework.dialogs.get_by_id::<ColorPickerDialog>(id)?.current()?;
+    Some((id, picked.color.to_array().map(f32::to_bits), inks_of(&picked).map(|inks| inks.map(f32::to_bits))))
+}
+
 /// The Color Picker, when it is the top dialog (another dialog opened over it takes the input).
 pub(crate) fn top(app: &PhotocraftApp) -> Option<DialogId> {
     let id = app.framework.dialogs.stack().top()?;
@@ -502,6 +516,10 @@ fn commit(app: &mut PhotocraftApp, _id: DialogId, target: PickTarget, picked: &P
             let shown = crate::artboard_tool::bar::shown_background(app).1;
             let unchanged = parse_hex(&shown).map(hex).as_deref() == Some(color.as_str());
             crate::artboard_tool::bar::set_custom_background_from_picker(app, &color, unchanged)
+        }
+        PickTarget::FrameToolStroke => {
+            crate::frame_tool::confirm_stroke_color(app, picked.color);
+            Ok(json!({ "color": color }))
         }
         // The Note tool's colour for new notes (#2144).
         PickTarget::NoteColor => {
